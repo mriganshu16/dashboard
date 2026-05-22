@@ -1,0 +1,237 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id            String   @id @default(cuid())
+  email         String   @unique
+  name          String
+  passwordHash  String?
+  image         String?
+  platformRole  String   @default("USER")
+  discordUserId String?  @unique
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  orgMemberships     OrganizationMember[]
+  startupMemberships StartupMember[]
+  standupSubmissions StandupSubmission[]
+  presenceStates     PresenceState[]
+  auditLogs          AuditLog[]
+  assignments        WorkAssignment[] @relation("Assignee")
+  assignedTasks      WorkAssignment[] @relation("Assigner")
+}
+
+model Organization {
+  id          String   @id @default(cuid())
+  name        String
+  slug        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  members  OrganizationMember[]
+  startups Startup[]
+}
+
+model OrganizationMember {
+  id             String   @id @default(cuid())
+  organizationId String
+  userId         String
+  role           String   @default("MEMBER")
+  createdAt      DateTime @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, userId])
+}
+
+model Startup {
+  id             String   @id @default(cuid())
+  organizationId String
+  name           String
+  slug           String
+  description    String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  organization        Organization          @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  members             StartupMember[]
+  standupConfig       StandupConfig?
+  standupSubmissions  StandupSubmission[]
+  integrations        IntegrationConnection[]
+  externalEntityCache ExternalEntityCache[]
+  discordConfig       DiscordConfig?
+  presenceStates      PresenceState[]
+  githubRepos         GithubRepo[]
+  workAssignments     WorkAssignment[]
+
+  @@unique([organizationId, slug])
+}
+
+model WorkAssignment {
+  id           String   @id @default(cuid())
+  startupId    String
+  assigneeId   String
+  assignerId   String?
+  dayNumber    Int
+  orderIndex   Int      @default(0)
+  title        String
+  description  String
+  taskType     String   @default("BUILD")
+  status       String   @default("TODO")
+  docPath      String?
+  completedAt  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  startup  Startup @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  assignee User    @relation("Assignee", fields: [assigneeId], references: [id], onDelete: Cascade)
+  assigner User?   @relation("Assigner", fields: [assignerId], references: [id], onDelete: SetNull)
+
+  @@index([startupId, assigneeId, dayNumber])
+}
+
+model StartupMember {
+  id        String   @id @default(cuid())
+  startupId String
+  userId    String
+  role      String   @default("MEMBER")
+  createdAt DateTime @default(now())
+
+  startup Startup @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([startupId, userId])
+}
+
+model StandupConfig {
+  id              String @id @default(cuid())
+  startupId       String @unique
+  timezone        String @default("UTC")
+  submitByHour    Int    @default(10)
+  submitByMinute  Int    @default(30)
+  graceMinutes    Int    @default(15)
+  reminderMinutes Int    @default(30)
+
+  startup Startup @relation(fields: [startupId], references: [id], onDelete: Cascade)
+}
+
+model StandupSubmission {
+  id          String    @id @default(cuid())
+  startupId   String
+  userId      String
+  date        String
+  yesterday   String    @default("")
+  today       String    @default("")
+  blockers    String    @default("")
+  status      String    @default("DRAFT")
+  submittedAt DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  startup Startup @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([startupId, userId, date])
+  @@index([startupId, date])
+}
+
+model IntegrationConnection {
+  id           String   @id @default(cuid())
+  startupId    String
+  type         String
+  status       String   @default("DISCONNECTED")
+  accessToken  String?
+  refreshToken String?
+  expiresAt    DateTime?
+  metadata     String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  startup Startup @relation(fields: [startupId], references: [id], onDelete: Cascade)
+
+  @@unique([startupId, type])
+}
+
+model ExternalEntityCache {
+  id         String   @id @default(cuid())
+  startupId  String
+  provider   String
+  externalId String
+  entityType String
+  payload    String
+  fetchedAt  DateTime @default(now())
+
+  startup Startup @relation(fields: [startupId], references: [id], onDelete: Cascade)
+
+  @@unique([startupId, provider, externalId])
+  @@index([startupId, provider, entityType])
+}
+
+model DiscordConfig {
+  id                String @id @default(cuid())
+  startupId         String @unique
+  guildId           String?
+  workingChannelIds String @default("[]")
+  awayChannelIds    String @default("[]")
+  breakChannelIds   String @default("[]")
+
+  startup Startup @relation(fields: [startupId], references: [id], onDelete: Cascade)
+}
+
+model PresenceState {
+  id          String   @id @default(cuid())
+  startupId   String
+  userId      String
+  status      String   @default("OFFLINE")
+  channelId   String?
+  channelName String?
+  lastSeenAt  DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  startup Startup @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([startupId, userId])
+}
+
+model GithubRepo {
+  id        String  @id @default(cuid())
+  startupId String
+  repoId    String
+  fullName  String
+  isActive  Boolean @default(true)
+
+  startup Startup @relation(fields: [startupId], references: [id], onDelete: Cascade)
+
+  @@unique([startupId, repoId])
+}
+
+model WebhookDelivery {
+  id         String   @id @default(cuid())
+  provider   String
+  deliveryId String
+  processed  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  @@unique([provider, deliveryId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  metadata  String?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
